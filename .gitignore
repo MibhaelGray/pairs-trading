@@ -26,4 +26,5 @@ Thumbs.db
 .pytest_cache/
 
 # Claude Code
+.claude/
 .CLAUDE.md.swp
