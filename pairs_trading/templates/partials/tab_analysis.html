@@ -1,0 +1,48 @@
+<div class="metrics-row">
+    <div class="metric-box">
+        <div class="metric-label">Status</div>
+        <div class="metric-value">{{ metrics.status }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">P-Value</div>
+        <div class="metric-value">{{ metrics.p_value }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Hedge Ratio</div>
+        <div class="metric-value">{{ metrics.hedge_ratio }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Half-Life</div>
+        <div class="metric-value">{{ metrics.half_life }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Current Z</div>
+        <div class="metric-value">{{ metrics.current_z }}</div>
+    </div>
+</div>
+
+<div class="chart-row">
+    <div>
+        <div class="section-title">Normalized Prices</div>
+        <div id="chart-normalized" class="chart-container"></div>
+    </div>
+    <div>
+        <div class="section-title">Z-Score</div>
+        <div id="chart-zscore" class="chart-container"></div>
+    </div>
+</div>
+
+<div class="section-title">Spread with Signals</div>
+<div id="chart-spread-signals" class="chart-container"></div>
+
+<script>
+(function() {
+    var norm = {{ normalized_data | safe }};
+    var zs = {{ zscore_data | safe }};
+    var ss = {{ spread_signals_data | safe }};
+
+    renderNormalizedPrices('chart-normalized', norm);
+    renderZScore('chart-zscore', zs);
+    renderSpreadSignals('chart-spread-signals', ss);
+})();
+</script>

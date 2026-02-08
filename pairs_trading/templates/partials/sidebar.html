@@ -1,0 +1,108 @@
+<h1>Pairs Trading</h1>
+<p class="subtitle">Cointegration analysis &amp; backtesting</p>
+
+<form id="config-form">
+    <!-- Tickers -->
+    <div class="sidebar-section">
+        <div class="sidebar-section-title">Tickers</div>
+        <div class="form-row">
+            <div>
+                <label for="ticker_a">A</label>
+                <input type="text" id="ticker_a" name="ticker_a" value="PLD">
+            </div>
+            <div>
+                <label for="ticker_b">B</label>
+                <input type="text" id="ticker_b" name="ticker_b" value="REXR">
+            </div>
+        </div>
+    </div>
+
+    <!-- Date Range -->
+    <div class="sidebar-section">
+        <div class="sidebar-section-title">Date Range</div>
+        <div class="form-row">
+            <div>
+                <label for="start_date">Start</label>
+                <input type="date" id="start_date" name="start_date" value="{{ default_start }}">
+            </div>
+            <div>
+                <label for="end_date">End</label>
+                <input type="date" id="end_date" name="end_date" value="{{ default_end }}">
+            </div>
+        </div>
+    </div>
+
+    <!-- Load Data button -->
+    <button type="button" class="btn"
+            hx-post="/load-data"
+            hx-include="#config-form"
+            hx-target="#data-status"
+            hx-indicator="#load-indicator">
+        Load Data
+    </button>
+    <div id="load-indicator" class="htmx-indicator" style="margin-top:6px;">
+        <span class="spinner"></span>
+        <span class="loading-text">Fetching data...</span>
+    </div>
+    <div id="data-status"></div>
+
+    <hr>
+
+    <!-- Strategy Parameters -->
+    <div class="sidebar-section">
+        <div class="sidebar-section-title">Strategy Parameters</div>
+        <div class="form-group">
+            <label for="z_lookback">Z-Score Lookback: <span id="z_lookback_val">20</span></label>
+            <input type="range" id="z_lookback" name="z_lookback" min="5" max="100" value="20"
+                   oninput="document.getElementById('z_lookback_val').textContent=this.value">
+        </div>
+        <div class="form-row">
+            <div>
+                <label for="entry_threshold">Entry Z</label>
+                <input type="number" id="entry_threshold" name="entry_threshold" value="2.0" step="0.1" min="0.5" max="5.0">
+            </div>
+            <div>
+                <label for="exit_threshold">Exit Z</label>
+                <input type="number" id="exit_threshold" name="exit_threshold" value="0.0" step="0.1" min="-2.0" max="2.0">
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="stop_threshold">Stop Z</label>
+            <input type="number" id="stop_threshold" name="stop_threshold" value="4.0" step="0.5" min="2.0" max="10.0">
+        </div>
+    </div>
+
+    <hr>
+
+    <!-- Transaction Costs -->
+    <div class="sidebar-section">
+        <div class="sidebar-section-title">Transaction Costs</div>
+        <div class="form-row">
+            <div>
+                <label for="cost_bps">Cost (bps)</label>
+                <input type="number" id="cost_bps" name="cost_bps" value="10.0" step="1.0" min="0" max="50">
+            </div>
+            <div>
+                <label for="slippage_bps">Slip (bps)</label>
+                <input type="number" id="slippage_bps" name="slippage_bps" value="5.0" step="1.0" min="0" max="50">
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="initial_capital">Capital ($)</label>
+            <input type="number" id="initial_capital" name="initial_capital" value="100000" step="10000" min="10000" max="10000000">
+        </div>
+    </div>
+
+    <!-- Run Analysis button -->
+    <button type="button" class="btn"
+            hx-post="/run-analysis"
+            hx-include="#config-form"
+            hx-target="#main-content"
+            hx-indicator="#run-indicator">
+        Run Analysis
+    </button>
+    <div id="run-indicator" class="htmx-indicator" style="margin-top:6px;">
+        <span class="spinner"></span>
+        <span class="loading-text">Running analysis...</span>
+    </div>
+</form>

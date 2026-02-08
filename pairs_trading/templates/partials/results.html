@@ -1,0 +1,33 @@
+<div class="tab-bar">
+    <button class="tab-btn {% if active_tab == 'analysis' %}active{% endif %}"
+            hx-get="/tab/analysis"
+            hx-target="#tab-content"
+            hx-swap="innerHTML"
+            onclick="setActiveTab(this)">Analysis</button>
+    <button class="tab-btn {% if active_tab == 'backtest' %}active{% endif %}"
+            hx-get="/tab/backtest"
+            hx-target="#tab-content"
+            hx-swap="innerHTML"
+            onclick="setActiveTab(this)">Backtest</button>
+    <button class="tab-btn {% if active_tab == 'health' %}active{% endif %}"
+            hx-get="/tab/health"
+            hx-target="#tab-content"
+            hx-swap="innerHTML"
+            onclick="setActiveTab(this)">Health</button>
+    <button class="tab-btn {% if active_tab == 'optimize' %}active{% endif %}"
+            hx-get="/tab/optimize"
+            hx-target="#tab-content"
+            hx-swap="innerHTML"
+            onclick="setActiveTab(this)">Optimize</button>
+</div>
+
+<div id="tab-content">
+    {{ tab_content | safe }}
+</div>
+
+<script>
+function setActiveTab(el) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+}
+</script>

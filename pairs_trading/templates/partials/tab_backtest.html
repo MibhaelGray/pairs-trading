@@ -1,0 +1,97 @@
+<div class="metrics-row">
+    <div class="metric-box">
+        <div class="metric-label">Total Return</div>
+        <div class="metric-value">{{ metrics.total_return }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Sharpe Ratio</div>
+        <div class="metric-value">{{ metrics.sharpe_ratio }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Max Drawdown</div>
+        <div class="metric-value">{{ metrics.max_drawdown }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Win Rate</div>
+        <div class="metric-value">{{ metrics.win_rate }}</div>
+    </div>
+</div>
+<div class="metrics-row">
+    <div class="metric-box">
+        <div class="metric-label">Trades</div>
+        <div class="metric-value">{{ metrics.num_trades }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Ann. Return</div>
+        <div class="metric-value">{{ metrics.ann_return }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Avg Hold</div>
+        <div class="metric-value">{{ metrics.avg_hold }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Profit Factor</div>
+        <div class="metric-value">{{ metrics.profit_factor }}</div>
+    </div>
+</div>
+
+<div class="chart-row-backtest">
+    <div class="chart-col-wide">
+        <div class="section-title">Equity Curve</div>
+        <div id="chart-equity" class="chart-container"></div>
+    </div>
+    <div class="chart-col-narrow">
+        <div class="section-title">Returns Distribution</div>
+        {% if trades %}
+        <div id="chart-returns" class="chart-container"></div>
+        {% else %}
+        <div class="no-data">No trades</div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="section-title">Trade History</div>
+{% if trades %}
+<div class="trade-table-wrapper">
+    <table class="trade-table">
+        <thead>
+            <tr>
+                <th>Entry</th>
+                <th>Exit</th>
+                <th>Direction</th>
+                <th>Entry Z</th>
+                <th>Exit Z</th>
+                <th>Return</th>
+                <th>Days</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for t in trades %}
+            <tr>
+                <td>{{ t.entry }}</td>
+                <td>{{ t.exit }}</td>
+                <td>{{ t.direction }}</td>
+                <td>{{ t.entry_z }}</td>
+                <td>{{ t.exit_z }}</td>
+                <td>{{ t.return_pct }}</td>
+                <td>{{ t.days }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="no-data">No trades executed</div>
+{% endif %}
+
+<script>
+(function() {
+    var eq = {{ equity_data | safe }};
+    renderEquityCurve('chart-equity', eq);
+
+    {% if trades %}
+    var ret = {{ returns_data | safe }};
+    renderReturnsDistribution('chart-returns', ret);
+    {% endif %}
+})();
+</script>

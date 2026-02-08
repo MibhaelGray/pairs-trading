@@ -1,0 +1,52 @@
+<div class="metrics-row">
+    <div class="metric-box">
+        <div class="metric-label">Status</div>
+        <div class="metric-value">{{ metrics.status }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">P-Value</div>
+        <div class="metric-value">{{ metrics.p_value }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Half-Life</div>
+        <div class="metric-value">{{ metrics.half_life }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Hedge Ratio</div>
+        <div class="metric-value">{{ metrics.hedge_ratio }}</div>
+    </div>
+</div>
+
+{% for w in warnings %}
+<div class="warning-box">{{ w }}</div>
+{% endfor %}
+
+{% if has_rolling %}
+<div class="chart-row">
+    <div>
+        <div class="section-title">Rolling P-Value</div>
+        <div id="chart-rolling-pvalue" class="chart-container"></div>
+    </div>
+    <div>
+        <div class="section-title">Rolling Half-Life</div>
+        <div id="chart-rolling-halflife" class="chart-container"></div>
+    </div>
+</div>
+
+<div class="section-title">Rolling Hedge Ratio</div>
+<div id="chart-rolling-hedge" class="chart-container"></div>
+
+<script>
+(function() {
+    var pv = {{ p_value_data | safe }};
+    var hl = {{ half_life_data | safe }};
+    var hr = {{ hedge_ratio_data | safe }};
+
+    renderRollingPValue('chart-rolling-pvalue', pv);
+    renderRollingHalfLife('chart-rolling-halflife', hl);
+    renderRollingHedgeRatio('chart-rolling-hedge', hr);
+})();
+</script>
+{% else %}
+<div class="no-data">Not enough data for rolling analysis.</div>
+{% endif %}

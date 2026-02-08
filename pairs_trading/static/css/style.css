@@ -1,0 +1,408 @@
+/* ========================================
+   Pairs Trading — Minimal Light Theme
+   ======================================== */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #ffffff;
+    color: #1a1a1a;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+/* --- Layout --------------------------------------------------------- */
+
+.app-layout {
+    display: flex;
+    min-height: 100vh;
+}
+
+.sidebar {
+    width: 280px;
+    min-width: 280px;
+    background: #f8f9fa;
+    border-right: 1px solid #e0e0e0;
+    padding: 24px 20px;
+    overflow-y: auto;
+}
+
+.main {
+    flex: 1;
+    padding: 32px 40px;
+    overflow-y: auto;
+}
+
+/* --- Sidebar -------------------------------------------------------- */
+
+.sidebar h1 {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.sidebar .subtitle {
+    font-size: 12px;
+    color: #666666;
+    margin-bottom: 24px;
+}
+
+.sidebar-section {
+    margin-bottom: 20px;
+}
+
+.sidebar-section-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: #666666;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 10px;
+}
+
+.sidebar hr {
+    border: none;
+    border-top: 1px solid #e0e0e0;
+    margin: 20px 0;
+}
+
+/* --- Forms ---------------------------------------------------------- */
+
+label {
+    display: block;
+    font-size: 12px;
+    color: #666666;
+    margin-bottom: 4px;
+}
+
+input[type="text"],
+input[type="number"],
+input[type="date"] {
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px solid #d0d0d0;
+    border-radius: 4px;
+    font-size: 13px;
+    background: #ffffff;
+    color: #1a1a1a;
+    outline: none;
+}
+
+input:focus {
+    border-color: #999;
+}
+
+.form-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.form-row > div {
+    flex: 1;
+}
+
+.form-group {
+    margin-bottom: 10px;
+}
+
+/* Range slider */
+input[type="range"] {
+    width: 100%;
+    margin: 4px 0;
+    accent-color: #666;
+}
+
+.range-value {
+    font-size: 12px;
+    color: #666666;
+    text-align: right;
+}
+
+/* --- Buttons -------------------------------------------------------- */
+
+.btn {
+    display: block;
+    width: 100%;
+    padding: 8px 16px;
+    border: 1px solid #d0d0d0;
+    border-radius: 6px;
+    background: #f5f5f5;
+    color: #1a1a1a;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: center;
+}
+
+.btn:hover {
+    background: #e8e8e8;
+}
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* --- Data status ---------------------------------------------------- */
+
+.data-status {
+    margin-top: 8px;
+    font-size: 12px;
+    padding: 6px 10px;
+    border-radius: 4px;
+}
+
+.data-status.success {
+    color: #2e7d32;
+    background: #f1f8f1;
+}
+
+.data-status.error {
+    color: #c62828;
+    background: #fef1f1;
+}
+
+/* --- Loading indicator ---------------------------------------------- */
+
+.htmx-indicator {
+    display: none;
+}
+
+.htmx-request .htmx-indicator,
+.htmx-request.htmx-indicator {
+    display: inline-block;
+}
+
+.spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid #d0d0d0;
+    border-top-color: #666;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+.loading-text {
+    font-size: 12px;
+    color: #666666;
+}
+
+/* --- Empty state ---------------------------------------------------- */
+
+.empty-state {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 400px;
+    color: #666666;
+    font-size: 15px;
+}
+
+.empty-state.has-error {
+    color: #c62828;
+}
+
+/* --- Metrics -------------------------------------------------------- */
+
+.metrics-row {
+    display: flex;
+    gap: 32px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+}
+
+.metric-box {
+    padding: 0;
+}
+
+.metric-label {
+    font-size: 11px;
+    color: #666666;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    margin-bottom: 2px;
+}
+
+.metric-value {
+    font-size: 22px;
+    font-weight: 500;
+    color: #1a1a1a;
+}
+
+/* --- Tabs ----------------------------------------------------------- */
+
+.tab-bar {
+    display: flex;
+    border-bottom: 1px solid #e0e0e0;
+    margin-bottom: 24px;
+}
+
+.tab-btn {
+    padding: 10px 24px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #666666;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+}
+
+.tab-btn:hover {
+    color: #1a1a1a;
+    background: #f5f5f5;
+}
+
+.tab-btn.active {
+    color: #1a1a1a;
+    border-bottom-color: #1a1a1a;
+}
+
+/* --- Section titles ------------------------------------------------- */
+
+.section-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1a1a1a;
+    margin: 16px 0 8px 0;
+}
+
+/* --- Chart grid ----------------------------------------------------- */
+
+.chart-row {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 16px;
+}
+
+.chart-row > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.chart-container {
+    width: 100%;
+}
+
+/* --- Warnings ------------------------------------------------------- */
+
+.warning-box {
+    padding: 10px 14px;
+    font-size: 13px;
+    color: #e65100;
+    background: #fff8f1;
+    border-left: 3px solid #ff9800;
+    margin-bottom: 8px;
+    border-radius: 0 4px 4px 0;
+}
+
+/* --- Trade table ---------------------------------------------------- */
+
+.trade-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    margin-top: 8px;
+}
+
+.trade-table th {
+    text-align: left;
+    padding: 8px 12px;
+    font-weight: 600;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    color: #666666;
+    border-bottom: 2px solid #e0e0e0;
+}
+
+.trade-table td {
+    padding: 6px 12px;
+    border-bottom: 1px solid #f0f0f0;
+    color: #1a1a1a;
+}
+
+.trade-table tbody tr:hover {
+    background: #fafafa;
+}
+
+.trade-table-wrapper {
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+/* --- Scrollbar (subtle) --------------------------------------------- */
+
+::-webkit-scrollbar {
+    width: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #d0d0d0;
+    border-radius: 3px;
+}
+
+/* --- Backtest chart layout ------------------------------------------ */
+
+.chart-row-backtest {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 16px;
+}
+
+.chart-row-backtest > .chart-col-wide {
+    flex: 2;
+    min-width: 0;
+}
+
+.chart-row-backtest > .chart-col-narrow {
+    flex: 1;
+    min-width: 0;
+}
+
+/* --- Optimize params ------------------------------------------------ */
+
+.optimize-params {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+}
+
+.optimize-param-group {
+    flex: 1;
+    min-width: 160px;
+}
+
+.optimize-param-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: #666666;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    margin-bottom: 8px;
+}
+
+/* --- No-data message ------------------------------------------------ */
+
+.no-data {
+    padding: 20px;
+    color: #666666;
+    font-size: 13px;
+    text-align: center;
+    background: #f8f9fa;
+    border-radius: 4px;
+}

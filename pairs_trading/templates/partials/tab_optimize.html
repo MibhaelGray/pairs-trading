@@ -1,0 +1,80 @@
+<!-- Parameter range form -->
+<form hx-post="/run-optimize"
+      hx-target="#optimize-results"
+      hx-swap="innerHTML"
+      hx-indicator="#optimize-spinner">
+    <div class="optimize-params">
+        <div class="optimize-param-group">
+            <div class="optimize-param-title">Entry Z-Score</div>
+            <div class="form-row">
+                <div>
+                    <label>Min</label>
+                    <input type="number" name="entry_min" value="{{ defaults.entry_min }}" step="0.25" min="0.25">
+                </div>
+                <div>
+                    <label>Max</label>
+                    <input type="number" name="entry_max" value="{{ defaults.entry_max }}" step="0.25" min="0.5">
+                </div>
+                <div>
+                    <label>Step</label>
+                    <input type="number" name="entry_step" value="{{ defaults.entry_step }}" step="0.05" min="0.05">
+                </div>
+            </div>
+        </div>
+        <div class="optimize-param-group">
+            <div class="optimize-param-title">Exit Z-Score</div>
+            <div class="form-row">
+                <div>
+                    <label>Min</label>
+                    <input type="number" name="exit_min" value="{{ defaults.exit_min }}" step="0.25">
+                </div>
+                <div>
+                    <label>Max</label>
+                    <input type="number" name="exit_max" value="{{ defaults.exit_max }}" step="0.25">
+                </div>
+                <div>
+                    <label>Step</label>
+                    <input type="number" name="exit_step" value="{{ defaults.exit_step }}" step="0.05" min="0.05">
+                </div>
+            </div>
+        </div>
+        <div class="optimize-param-group">
+            <div class="optimize-param-title">Stop Z-Score</div>
+            <div class="form-row">
+                <div>
+                    <label>Min</label>
+                    <input type="number" name="stop_min" value="{{ defaults.stop_min }}" step="0.5" min="0.5">
+                </div>
+                <div>
+                    <label>Max</label>
+                    <input type="number" name="stop_max" value="{{ defaults.stop_max }}" step="0.5" min="1.0">
+                </div>
+                <div>
+                    <label>Step</label>
+                    <input type="number" name="stop_step" value="{{ defaults.stop_step }}" step="0.1" min="0.1">
+                </div>
+            </div>
+        </div>
+        <div class="optimize-param-group">
+            <div class="optimize-param-title">Filter</div>
+            <div class="form-row">
+                <div>
+                    <label>Min Trades</label>
+                    <input type="number" name="min_trades" value="{{ defaults.min_trades }}" step="1" min="1">
+                </div>
+            </div>
+            <button type="submit" class="btn" style="margin-top: 8px;">
+                Run Optimization
+                <span id="optimize-spinner" class="htmx-indicator">
+                    <span class="spinner"></span>
+                </span>
+            </button>
+        </div>
+    </div>
+</form>
+
+<div id="optimize-results">
+    {% if opt_result %}
+    {% include "partials/_optimize_results.html" %}
+    {% endif %}
+</div>
