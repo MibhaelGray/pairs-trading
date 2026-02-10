@@ -14,8 +14,9 @@ from src.cointegration import test_cointegration, rolling_cointegration
 from src.spread import construct_spread, calculate_zscore, get_current_state
 from src.signals import SignalConfig, Signal, generate_signals
 from src.health import HealthConfig, check_health, create_health_dashboard_data
-from src.backtest import BacktestConfig, run_backtest
-from src.optimize import OptimizeConfig, run_optimization
+from src.backtest import BacktestConfig, run_backtest, run_train_test_backtest
+from src.optimize import OptimizeConfig, run_optimization, run_optimization_train_test
+from src.screening import SECTOR_UNIVERSES, fetch_universe_prices, screen_pairs
 from src.utils import format_percentage
 
 app = Flask(__name__)
@@ -59,6 +60,7 @@ def _get_form_params():
         "cost_bps": float(request.form.get("cost_bps", 10.0)),
         "slippage_bps": float(request.form.get("slippage_bps", 5.0)),
         "initial_capital": int(request.form.get("initial_capital", 100000)),
+        "train_pct": int(request.form.get("train_pct", 0)),
     }
 
 
@@ -169,6 +171,18 @@ def run_analysis():
             config=backtest_config,
         )
 
+        # Train/test split (optional)
+        train_test_result = None
+        train_pct = params["train_pct"]
+        if train_pct > 0:
+            train_test_result = run_train_test_backtest(
+                prices[ticker_a],
+                prices[ticker_b],
+                train_pct=train_pct / 100.0,
+                z_score_lookback=params["z_lookback"],
+                config=backtest_config,
+            )
+
         # Store everything
         _state["analysis"] = {
             "coint_result": coint_result,
@@ -179,6 +193,7 @@ def run_analysis():
             "current_health": current_health,
             "backtest_result": backtest_result,
             "signal_config": signal_config,
+            "train_test_result": train_test_result,
         }
 
         # Render results with analysis tab as default
@@ -230,26 +245,161 @@ def run_optimize():
             slippage_bps=params["slippage_bps"],
         )
 
-        opt_result = run_optimization(
-            prices_a=prices[ticker_a],
-            prices_b=prices[ticker_b],
-            hedge_ratio=coint.hedge_ratio,
-            intercept=coint.intercept,
-            z_score_lookback=params["z_lookback"],
-            optimize_config=opt_cfg,
-            backtest_config=bt_cfg,
-        )
+        train_pct = params.get("train_pct", 0)
 
-        _state["optimize"] = opt_result
+        if train_pct > 0:
+            # Re-estimate cointegration on training data for optimization
+            split_index = int(len(prices) * train_pct / 100.0)
+            train_a = prices[ticker_a].iloc[:split_index]
+            train_b = prices[ticker_b].iloc[:split_index]
+            train_coint = test_cointegration(train_a, train_b)
 
-        return render_template(
-            "partials/_optimize_results.html",
-            opt_result=opt_result,
-        )
+            oos_result = run_optimization_train_test(
+                prices_a=prices[ticker_a],
+                prices_b=prices[ticker_b],
+                hedge_ratio=train_coint.hedge_ratio,
+                intercept=train_coint.intercept,
+                z_score_lookback=params["z_lookback"],
+                train_pct=train_pct / 100.0,
+                optimize_config=opt_cfg,
+                backtest_config=bt_cfg,
+            )
+
+            _state["optimize"] = oos_result.train_optimize
+
+            return render_template(
+                "partials/_optimize_results.html",
+                opt_result=oos_result.train_optimize,
+                oos_metrics=oos_result.test_result if oos_result.test_result else None,
+                oos_overfit_warning=oos_result.overfit_warning,
+                oos_overfit_message=oos_result.overfit_message,
+                oos_split_date=oos_result.split_date.strftime("%Y-%m-%d"),
+            )
+        else:
+            opt_result = run_optimization(
+                prices_a=prices[ticker_a],
+                prices_b=prices[ticker_b],
+                hedge_ratio=coint.hedge_ratio,
+                intercept=coint.intercept,
+                z_score_lookback=params["z_lookback"],
+                optimize_config=opt_cfg,
+                backtest_config=bt_cfg,
+            )
+
+            _state["optimize"] = opt_result
+
+            return render_template(
+                "partials/_optimize_results.html",
+                opt_result=opt_result,
+            )
 
     except Exception as e:
         traceback.print_exc()
         return f'<div class="no-data">Optimization failed: {e}</div>'
+
+
+@app.route("/run-screen", methods=["POST"])
+def run_screen():
+    try:
+        params = _get_form_params()
+
+        # Get tickers from screen form or sidebar
+        raw_tickers = request.form.get("screen_tickers", "")
+        if not raw_tickers.strip():
+            return render_template(
+                "partials/tab_screen.html",
+                sectors=SECTOR_UNIVERSES,
+                result=None,
+                screen_tickers="",
+            )
+
+        # Parse and deduplicate tickers
+        tickers = list(dict.fromkeys(
+            t.strip().upper() for t in raw_tickers.split(",") if t.strip()
+        ))
+
+        if len(tickers) < 2:
+            return f'<div class="no-data">Need at least 2 tickers to screen pairs.</div>'
+        if len(tickers) > 30:
+            return f'<div class="no-data">Maximum 30 tickers allowed (got {len(tickers)}).</div>'
+
+        significance = float(request.form.get("screen_significance", 0.05))
+
+        # Fetch prices
+        prices, failed = fetch_universe_prices(
+            tickers, params["start_date"], params["end_date"]
+        )
+
+        # Screen pairs
+        screening_result = screen_pairs(prices, significance_level=significance)
+        screening_result.failed_tickers = failed
+
+        # Cache for load-from-screen
+        _state["screen"] = {
+            "prices": prices,
+            "result": screening_result,
+        }
+
+        return render_template(
+            "partials/tab_screen.html",
+            sectors=SECTOR_UNIVERSES,
+            result=screening_result,
+            screen_tickers=raw_tickers,
+        )
+
+    except Exception as e:
+        traceback.print_exc()
+        return f'<div class="no-data">Screening failed: {e}</div>'
+
+
+@app.route("/load-from-screen", methods=["POST"])
+def load_from_screen():
+    try:
+        ticker_a = request.form.get("screen_a", "").upper()
+        ticker_b = request.form.get("screen_b", "").upper()
+
+        if not ticker_a or not ticker_b:
+            return render_template(
+                "partials/data_status.html", success=False, message="Missing ticker pair."
+            )
+
+        # Use cached screening prices (no re-download)
+        screen = _state.get("screen")
+        if screen and ticker_a in screen["prices"].columns and ticker_b in screen["prices"].columns:
+            prices = screen["prices"][[ticker_a, ticker_b]].dropna()
+        else:
+            # Fallback: fetch fresh
+            params = _get_form_params()
+            prices = fetch_pair_prices(ticker_a, ticker_b, params["start_date"], params["end_date"])
+
+        validate_data(prices, min_observations=252)
+        _state["prices"] = prices
+        _state["ticker_a"] = ticker_a
+        _state["ticker_b"] = ticker_b
+        _state["params"] = _get_form_params()
+        _state.pop("analysis", None)
+
+        # Return data status + script to update sidebar inputs
+        status_html = render_template(
+            "partials/data_status.html",
+            success=True,
+            message=f"Loaded {len(prices)} observations for {ticker_a}/{ticker_b}",
+        )
+        script = (
+            f'<script>'
+            f'document.getElementById("ticker_a").value = "{ticker_a}";'
+            f'document.getElementById("ticker_b").value = "{ticker_b}";'
+            f'</script>'
+        )
+        return status_html + script
+
+    except Exception as e:
+        traceback.print_exc()
+        return render_template(
+            "partials/data_status.html",
+            success=False,
+            message=f"Failed to load pair: {e}",
+        )
 
 
 @app.route("/tab/<name>")
@@ -395,12 +545,44 @@ def _render_backtest_tab(a):
             "days": t.bars_held,
         })
 
+    # Train/test data (optional)
+    train_test = None
+    split_equity_data = "null"
+    tt_result = a.get("train_test_result")
+    if tt_result is not None:
+        def _format_bt_metrics(bt):
+            pf_ = f"{bt.profit_factor:.2f}" if bt.profit_factor < 100 else "N/A"
+            return {
+                "total_return": format_percentage(bt.total_return),
+                "sharpe_ratio": f"{bt.sharpe_ratio:.2f}",
+                "max_drawdown": format_percentage(bt.max_drawdown),
+                "win_rate": format_percentage(bt.win_rate),
+                "num_trades": str(bt.num_trades),
+            }
+
+        # Build combined equity curve for split chart
+        train_eq = tt_result.train_result.equity_curve
+        test_eq = tt_result.test_result.equity_curve
+        combined_eq = pd.concat([train_eq, test_eq[~test_eq.index.isin(train_eq.index)]])
+        combined_eq = combined_eq.sort_index()
+        split_equity_data = _series_to_json(combined_eq)
+
+        train_test = {
+            "split_date": tt_result.split_date.strftime("%Y-%m-%d"),
+            "overfit_warning": tt_result.overfit_warning,
+            "overfit_message": tt_result.overfit_message,
+            "train_metrics": _format_bt_metrics(tt_result.train_result),
+            "test_metrics": _format_bt_metrics(tt_result.test_result),
+        }
+
     return render_template(
         "partials/tab_backtest.html",
         metrics=metrics,
         equity_data=equity_data,
         returns_data=returns_data,
         trades=trades,
+        train_test=train_test,
+        split_equity_data=split_equity_data,
     )
 
 

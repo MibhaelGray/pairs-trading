@@ -1,12 +1,13 @@
 """Backtesting engine for pairs trading."""
 
 from dataclasses import dataclass, field
+from typing import Optional
 import numpy as np
 import pandas as pd
 
 from .spread import construct_spread, calculate_zscore
 from .signals import Signal, Position, SignalConfig, generate_signals
-from .cointegration import test_cointegration
+from .cointegration import test_cointegration, CointegrationResult
 from .utils import calculate_sharpe, calculate_max_drawdown, annualize_return
 
 
@@ -402,4 +403,109 @@ def run_walk_forward_backtest(
         avg_bars_held=avg_bars_held,
         num_trades=num_trades,
         profit_factor=profit_factor
+    )
+
+
+@dataclass
+class TrainTestResult:
+    train_result: BacktestResult
+    test_result: BacktestResult
+    split_date: pd.Timestamp
+    split_index: int
+    train_coint: CointegrationResult
+    overfit_warning: bool
+    overfit_message: str
+
+
+def run_train_test_backtest(
+    prices_a: pd.Series,
+    prices_b: pd.Series,
+    train_pct: float,
+    z_score_lookback: int = 20,
+    config: BacktestConfig = BacktestConfig(),
+) -> TrainTestResult:
+    """
+    Run backtest with train/test split for out-of-sample validation.
+
+    Cointegration and hedge ratio are estimated on training data only,
+    then backtested on both periods separately.
+
+    Args:
+        prices_a: Full price series for asset A
+        prices_b: Full price series for asset B
+        train_pct: Fraction of data for training (e.g. 0.70)
+        z_score_lookback: Rolling window for z-score
+        config: Backtest configuration
+
+    Returns:
+        TrainTestResult with train and test BacktestResults.
+    """
+    prices_a, prices_b = prices_a.align(prices_b, join='inner')
+
+    split_index = int(len(prices_a) * train_pct)
+    split_date = prices_a.index[split_index]
+
+    # Split data
+    train_a = prices_a.iloc[:split_index]
+    train_b = prices_b.iloc[:split_index]
+
+    # Test data: prepend z_score_lookback bars from training for warmup
+    warmup_start = max(0, split_index - z_score_lookback)
+    test_a = prices_a.iloc[warmup_start:]
+    test_b = prices_b.iloc[warmup_start:]
+
+    # Estimate cointegration on training data only
+    train_coint = test_cointegration(train_a, train_b)
+
+    # Backtest training period
+    train_result = run_backtest(
+        train_a, train_b,
+        train_coint.hedge_ratio,
+        train_coint.intercept,
+        z_score_lookback=z_score_lookback,
+        config=config,
+    )
+
+    # Backtest test period (with warmup) using training-estimated parameters
+    test_config = BacktestConfig(
+        initial_capital=config.initial_capital,
+        cost_per_trade_bps=config.cost_per_trade_bps,
+        slippage_bps=config.slippage_bps,
+        signal_config=config.signal_config,
+    )
+    test_result = run_backtest(
+        test_a, test_b,
+        train_coint.hedge_ratio,
+        train_coint.intercept,
+        z_score_lookback=z_score_lookback,
+        config=test_config,
+    )
+
+    # Overfit detection
+    overfit_warning = False
+    overfit_message = ""
+    train_sharpe = train_result.sharpe_ratio
+    test_sharpe = test_result.sharpe_ratio
+
+    if train_sharpe > 0.5 and test_sharpe <= 0:
+        overfit_warning = True
+        overfit_message = (
+            f"Possible overfitting: in-sample Sharpe {train_sharpe:.2f} "
+            f"but out-of-sample Sharpe {test_sharpe:.2f}."
+        )
+    elif train_sharpe > 0.5 and train_sharpe > 2 * test_sharpe:
+        overfit_warning = True
+        overfit_message = (
+            f"Possible overfitting: in-sample Sharpe {train_sharpe:.2f} is "
+            f"more than 2x out-of-sample Sharpe {test_sharpe:.2f}."
+        )
+
+    return TrainTestResult(
+        train_result=train_result,
+        test_result=test_result,
+        split_date=split_date,
+        split_index=split_index,
+        train_coint=train_coint,
+        overfit_warning=overfit_warning,
+        overfit_message=overfit_message,
     )

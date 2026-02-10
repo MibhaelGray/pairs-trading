@@ -84,6 +84,38 @@
 <div class="no-data">No trades executed</div>
 {% endif %}
 
+{% if train_test %}
+<hr style="margin: 24px 0;">
+
+{% if train_test.overfit_warning %}
+<div class="warning-box">{{ train_test.overfit_message }}</div>
+{% endif %}
+
+<div class="section-title">In-Sample vs Out-of-Sample (split: {{ train_test.split_date }})</div>
+
+<div class="train-test-comparison">
+    <div class="tt-column">
+        <div class="tt-header">Train (In-Sample)</div>
+        <div class="metric-box"><div class="metric-label">Return</div><div class="metric-value">{{ train_test.train_metrics.total_return }}</div></div>
+        <div class="metric-box"><div class="metric-label">Sharpe</div><div class="metric-value">{{ train_test.train_metrics.sharpe_ratio }}</div></div>
+        <div class="metric-box"><div class="metric-label">Max DD</div><div class="metric-value">{{ train_test.train_metrics.max_drawdown }}</div></div>
+        <div class="metric-box"><div class="metric-label">Win Rate</div><div class="metric-value">{{ train_test.train_metrics.win_rate }}</div></div>
+        <div class="metric-box"><div class="metric-label">Trades</div><div class="metric-value">{{ train_test.train_metrics.num_trades }}</div></div>
+    </div>
+    <div class="tt-column">
+        <div class="tt-header">Test (Out-of-Sample)</div>
+        <div class="metric-box"><div class="metric-label">Return</div><div class="metric-value">{{ train_test.test_metrics.total_return }}</div></div>
+        <div class="metric-box"><div class="metric-label">Sharpe</div><div class="metric-value">{{ train_test.test_metrics.sharpe_ratio }}</div></div>
+        <div class="metric-box"><div class="metric-label">Max DD</div><div class="metric-value">{{ train_test.test_metrics.max_drawdown }}</div></div>
+        <div class="metric-box"><div class="metric-label">Win Rate</div><div class="metric-value">{{ train_test.test_metrics.win_rate }}</div></div>
+        <div class="metric-box"><div class="metric-label">Trades</div><div class="metric-value">{{ train_test.test_metrics.num_trades }}</div></div>
+    </div>
+</div>
+
+<div class="section-title">Split Equity Curve</div>
+<div id="chart-equity-split" class="chart-container"></div>
+{% endif %}
+
 <script>
 (function() {
     var eq = {{ equity_data | safe }};
@@ -92,6 +124,11 @@
     {% if trades %}
     var ret = {{ returns_data | safe }};
     renderReturnsDistribution('chart-returns', ret);
+    {% endif %}
+
+    {% if train_test %}
+    var splitEq = {{ split_equity_data | safe }};
+    renderEquityCurveSplit('chart-equity-split', splitEq, '{{ train_test.split_date }}');
     {% endif %}
 })();
 </script>

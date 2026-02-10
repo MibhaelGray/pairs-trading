@@ -46,6 +46,19 @@
     </div>
     <div id="data-status"></div>
 
+    <!-- Screen Pairs button -->
+    <button type="button" class="btn" style="margin-top: 8px;"
+            hx-post="/run-screen"
+            hx-include="#config-form"
+            hx-target="#main-content"
+            hx-indicator="#screen-indicator">
+        Screen Pairs
+    </button>
+    <div id="screen-indicator" class="htmx-indicator" style="margin-top:6px;">
+        <span class="spinner"></span>
+        <span class="loading-text">Screening pairs...</span>
+    </div>
+
     <hr>
 
     <!-- Strategy Parameters -->
@@ -90,6 +103,17 @@
         <div class="form-group">
             <label for="initial_capital">Capital ($)</label>
             <input type="number" id="initial_capital" name="initial_capital" value="100000" step="10000" min="10000" max="10000000">
+        </div>
+    </div>
+
+    <!-- Train/Test Split -->
+    <div class="sidebar-section">
+        <div class="sidebar-section-title">Train/Test Split</div>
+        <div class="form-group">
+            <label for="train_pct">Split: <span id="train_pct_val">Off</span></label>
+            <input type="range" id="train_pct" name="train_pct" min="0" max="90" step="5" value="0"
+                   oninput="document.getElementById('train_pct_val').textContent = this.value == 0 ? 'Off' : this.value + '%'">
+            <div class="range-value">0 = disabled. 70 = 70% train / 30% test.</div>
         </div>
     </div>
 

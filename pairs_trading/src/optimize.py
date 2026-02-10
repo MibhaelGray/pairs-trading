@@ -6,7 +6,7 @@ import pandas as pd
 
 from .spread import construct_spread, calculate_zscore
 from .signals import SignalConfig, generate_signals
-from .backtest import BacktestConfig, _compute_backtest_from_signals
+from .backtest import BacktestConfig, BacktestResult, _compute_backtest_from_signals, run_backtest
 
 
 @dataclass
@@ -120,4 +120,120 @@ def run_optimization(
         best=results[0] if results else {},
         total_combos=total_combos,
         valid_combos=len(results),
+    )
+
+
+@dataclass
+class OptimizeTrainTestResult:
+    train_optimize: OptimizeResult
+    test_result: dict          # OOS metrics for best in-sample params
+    overfit_warning: bool
+    overfit_message: str
+    split_date: pd.Timestamp
+
+
+def run_optimization_train_test(
+    prices_a: pd.Series,
+    prices_b: pd.Series,
+    hedge_ratio: float,
+    intercept: float,
+    z_score_lookback: int,
+    train_pct: float,
+    optimize_config: OptimizeConfig,
+    backtest_config: BacktestConfig,
+) -> OptimizeTrainTestResult:
+    """Run optimization on training data, validate best params on test data.
+
+    Args:
+        prices_a: Full price series for asset A
+        prices_b: Full price series for asset B
+        hedge_ratio: Hedge ratio estimated from training data
+        intercept: Intercept estimated from training data
+        z_score_lookback: Rolling window for z-score
+        train_pct: Fraction of data for training (e.g. 0.70)
+        optimize_config: Grid search configuration
+        backtest_config: Backtest configuration
+
+    Returns:
+        OptimizeTrainTestResult with in-sample optimization and OOS validation.
+    """
+    prices_a, prices_b = prices_a.align(prices_b, join='inner')
+
+    split_index = int(len(prices_a) * train_pct)
+    split_date = prices_a.index[split_index]
+
+    # Split data
+    train_a = prices_a.iloc[:split_index]
+    train_b = prices_b.iloc[:split_index]
+
+    # Test data with warmup
+    warmup_start = max(0, split_index - z_score_lookback)
+    test_a = prices_a.iloc[warmup_start:]
+    test_b = prices_b.iloc[warmup_start:]
+
+    # Optimize on training data
+    train_opt = run_optimization(
+        prices_a=train_a,
+        prices_b=train_b,
+        hedge_ratio=hedge_ratio,
+        intercept=intercept,
+        z_score_lookback=z_score_lookback,
+        optimize_config=optimize_config,
+        backtest_config=backtest_config,
+    )
+
+    # Validate best params on test data
+    test_metrics = {}
+    overfit_warning = False
+    overfit_message = ""
+
+    if train_opt.best:
+        best = train_opt.best
+        test_signal_config = SignalConfig(
+            entry_threshold=best["entry"],
+            exit_threshold=best["exit"],
+            stop_threshold=best["stop"],
+        )
+        test_bt_config = BacktestConfig(
+            initial_capital=backtest_config.initial_capital,
+            cost_per_trade_bps=backtest_config.cost_per_trade_bps,
+            slippage_bps=backtest_config.slippage_bps,
+            signal_config=test_signal_config,
+        )
+        test_bt = run_backtest(
+            test_a, test_b,
+            hedge_ratio, intercept,
+            z_score_lookback=z_score_lookback,
+            config=test_bt_config,
+        )
+
+        test_metrics = {
+            "sharpe": round(test_bt.sharpe_ratio, 3),
+            "total_return": round(test_bt.total_return, 4),
+            "max_dd": round(test_bt.max_drawdown, 4),
+            "num_trades": test_bt.num_trades,
+        }
+
+        # Overfit detection
+        train_sharpe = best["sharpe"]
+        test_sharpe = test_bt.sharpe_ratio
+        if train_sharpe > 0.5 and test_sharpe <= 0:
+            overfit_warning = True
+            overfit_message = (
+                f"Possible overfitting: optimized in-sample Sharpe {train_sharpe:.2f} "
+                f"but out-of-sample Sharpe {test_sharpe:.2f}."
+            )
+        elif train_sharpe > 0.5 and train_sharpe > 2 * test_sharpe:
+            overfit_warning = True
+            overfit_message = (
+                f"Possible overfitting: optimized in-sample Sharpe {train_sharpe:.2f} is "
+                f"more than 2x out-of-sample Sharpe {test_sharpe:.2f}."
+            )
+
+    return OptimizeTrainTestResult(
+        train_optimize=train_opt,
+        test_result=test_metrics,
+        overfit_warning=overfit_warning,
+        overfit_message=overfit_message,
+        split_date=split_date,
     )

@@ -204,6 +204,40 @@ function renderRollingHalfLife(elId, data) {
     Plotly.newPlot(elId, traces, layout, plotlyConfig);
 }
 
+function renderEquityCurveSplit(elId, data, splitDate) {
+    var traces = [
+        {
+            x: data.dates, y: data.values,
+            name: 'Equity',
+            line: { color: '#2196f3', width: 1.5 },
+            fill: 'tozeroy',
+            fillcolor: 'rgba(33,150,243,0.1)',
+            type: 'scatter'
+        }
+    ];
+    var layout = chartLayout({ height: 320 });
+    layout.yaxis.title = { text: 'Equity ($)', font: { color: '#1a1a1a', size: 12 } };
+    layout.shapes = [
+        {
+            type: 'line',
+            x0: splitDate, x1: splitDate,
+            y0: 0, y1: 1,
+            yref: 'paper',
+            line: { dash: 'dash', color: '#f44336', width: 2 }
+        }
+    ];
+    layout.annotations = [
+        {
+            x: splitDate, y: 1, yref: 'paper',
+            text: 'Train | Test',
+            showarrow: false,
+            font: { size: 11, color: '#f44336' },
+            yanchor: 'bottom'
+        }
+    ];
+    Plotly.newPlot(elId, traces, layout, plotlyConfig);
+}
+
 function renderRollingHedgeRatio(elId, data) {
     var traces = [
         {

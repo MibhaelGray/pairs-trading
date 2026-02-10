@@ -5,8 +5,8 @@ import pandas as pd
 import pytest
 
 from src.backtest import (
-    BacktestConfig, Trade, BacktestResult,
-    run_backtest, run_walk_forward_backtest
+    BacktestConfig, Trade, BacktestResult, TrainTestResult,
+    run_backtest, run_walk_forward_backtest, run_train_test_backtest
 )
 from src.signals import SignalConfig
 
@@ -317,3 +317,95 @@ class TestPnLCalculation:
             trade = result.trades[0]
             # Return percentage should be reasonable
             assert -1 < trade.return_pct < 1  # Between -100% and +100%
+
+
+class TestTrainTestBacktest:
+    """Tests for run_train_test_backtest function."""
+
+    def test_returns_train_test_result(self):
+        """Test that function returns TrainTestResult."""
+        prices_a, prices_b = create_test_prices(n=500)
+        result = run_train_test_backtest(
+            prices_a, prices_b,
+            train_pct=0.70,
+        )
+
+        assert isinstance(result, TrainTestResult)
+
+    def test_split_index_correct(self):
+        """Test that split index matches train_pct."""
+        prices_a, prices_b = create_test_prices(n=500)
+        result = run_train_test_backtest(
+            prices_a, prices_b,
+            train_pct=0.70,
+        )
+
+        expected_split = int(500 * 0.70)
+        assert result.split_index == expected_split
+
+    def test_split_date_is_timestamp(self):
+        """Test that split_date is a valid timestamp."""
+        prices_a, prices_b = create_test_prices(n=500)
+        result = run_train_test_backtest(
+            prices_a, prices_b,
+            train_pct=0.70,
+        )
+
+        assert isinstance(result.split_date, pd.Timestamp)
+
+    def test_both_results_are_backtest_results(self):
+        """Test that train and test results are BacktestResult instances."""
+        prices_a, prices_b = create_test_prices(n=500)
+        result = run_train_test_backtest(
+            prices_a, prices_b,
+            train_pct=0.70,
+        )
+
+        assert isinstance(result.train_result, BacktestResult)
+        assert isinstance(result.test_result, BacktestResult)
+
+    def test_train_result_uses_training_data(self):
+        """Test that training backtest equity starts at initial capital."""
+        prices_a, prices_b = create_test_prices(n=500)
+        config = BacktestConfig(initial_capital=100000.0)
+        result = run_train_test_backtest(
+            prices_a, prices_b,
+            train_pct=0.70,
+            config=config,
+        )
+
+        assert result.train_result.equity_curve.iloc[0] == 100000.0
+
+    def test_train_coint_populated(self):
+        """Test that train_coint is populated."""
+        prices_a, prices_b = create_test_prices(n=500)
+        result = run_train_test_backtest(
+            prices_a, prices_b,
+            train_pct=0.70,
+        )
+
+        assert result.train_coint is not None
+        assert hasattr(result.train_coint, 'hedge_ratio')
+        assert hasattr(result.train_coint, 'p_value')
+
+    def test_overfit_warning_is_bool(self):
+        """Test that overfit_warning is a boolean."""
+        prices_a, prices_b = create_test_prices(n=500)
+        result = run_train_test_backtest(
+            prices_a, prices_b,
+            train_pct=0.70,
+        )
+
+        assert isinstance(result.overfit_warning, bool)
+        assert isinstance(result.overfit_message, str)
+
+    def test_different_train_pcts(self):
+        """Test with different train percentages."""
+        prices_a, prices_b = create_test_prices(n=500)
+
+        for pct in [0.50, 0.60, 0.70, 0.80]:
+            result = run_train_test_backtest(
+                prices_a, prices_b,
+                train_pct=pct,
+            )
+            assert result.split_index == int(500 * pct)

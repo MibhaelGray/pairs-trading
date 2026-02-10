@@ -396,6 +396,45 @@ input[type="range"] {
     margin-bottom: 8px;
 }
 
+/* --- Select inputs -------------------------------------------------- */
+
+select {
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px solid #d0d0d0;
+    border-radius: 4px;
+    font-size: 13px;
+    background: #ffffff;
+    color: #1a1a1a;
+    outline: none;
+}
+
+select:focus {
+    border-color: #999;
+}
+
+/* --- Train/Test comparison ------------------------------------------ */
+
+.train-test-comparison {
+    display: flex;
+    gap: 32px;
+    margin-bottom: 16px;
+}
+
+.tt-column {
+    flex: 1;
+}
+
+.tt-header {
+    font-size: 12px;
+    font-weight: 600;
+    color: #666;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid #e0e0e0;
+}
+
 /* --- No-data message ------------------------------------------------ */
 
 .no-data {
