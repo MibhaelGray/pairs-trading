@@ -14,11 +14,6 @@
             hx-target="#tab-content"
             hx-swap="innerHTML"
             onclick="setActiveTab(this)">Health</button>
-    <button class="tab-btn {% if active_tab == 'optimize' %}active{% endif %}"
-            hx-get="/tab/optimize"
-            hx-target="#tab-content"
-            hx-swap="innerHTML"
-            onclick="setActiveTab(this)">Optimize</button>
 </div>
 
 <div id="tab-content">

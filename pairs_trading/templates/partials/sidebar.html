@@ -46,18 +46,6 @@
     </div>
     <div id="data-status"></div>
 
-    <!-- Screen Pairs button -->
-    <button type="button" class="btn" style="margin-top: 8px;"
-            hx-post="/run-screen"
-            hx-include="#config-form"
-            hx-target="#main-content"
-            hx-indicator="#screen-indicator">
-        Screen Pairs
-    </button>
-    <div id="screen-indicator" class="htmx-indicator" style="margin-top:6px;">
-        <span class="spinner"></span>
-        <span class="loading-text">Screening pairs...</span>
-    </div>
 
     <hr>
 
@@ -100,20 +88,40 @@
                 <input type="number" id="slippage_bps" name="slippage_bps" value="5.0" step="1.0" min="0" max="50">
             </div>
         </div>
-        <div class="form-group">
-            <label for="initial_capital">Capital ($)</label>
-            <input type="number" id="initial_capital" name="initial_capital" value="100000" step="10000" min="10000" max="10000000">
+        <div class="form-row">
+            <div>
+                <label for="borrow_rate_bps">Borrow (bps/yr)</label>
+                <input type="number" id="borrow_rate_bps" name="borrow_rate_bps" value="75" step="5" min="0" max="500">
+            </div>
+            <div>
+                <label for="initial_capital">Capital ($)</label>
+                <input type="number" id="initial_capital" name="initial_capital" value="100000" step="10000" min="10000" max="10000000">
+            </div>
         </div>
     </div>
 
-    <!-- Train/Test Split -->
+    <!-- Walk-Forward Windows -->
     <div class="sidebar-section">
-        <div class="sidebar-section-title">Train/Test Split</div>
-        <div class="form-group">
-            <label for="train_pct">Split: <span id="train_pct_val">Off</span></label>
-            <input type="range" id="train_pct" name="train_pct" min="0" max="90" step="5" value="0"
-                   oninput="document.getElementById('train_pct_val').textContent = this.value == 0 ? 'Off' : this.value + '%'">
-            <div class="range-value">0 = disabled. 70 = 70% train / 30% test.</div>
+        <div class="sidebar-section-title">Walk-Forward Windows</div>
+        <div class="form-row">
+            <div>
+                <label for="estimation_window">Est. Window</label>
+                <input type="number" id="estimation_window" name="estimation_window" value="252" min="63" max="504" step="1">
+            </div>
+            <div>
+                <label for="trading_window">Trade Window</label>
+                <input type="number" id="trading_window" name="trading_window" value="21" min="5" max="126" step="1">
+            </div>
+        </div>
+        <div class="form-row">
+            <div>
+                <label for="max_p_value">Max P-Value</label>
+                <input type="number" id="max_p_value" name="max_p_value" value="0.05" step="0.01" min="0.01" max="0.20">
+            </div>
+            <div>
+                <label for="holdout_pct">Hold-Out %</label>
+                <input type="number" id="holdout_pct" name="holdout_pct" value="0" step="5" min="0" max="40">
+            </div>
         </div>
     </div>
 

@@ -101,6 +101,52 @@ def calculate_zscore(
     )
 
 
+
+def calculate_zscore_lagged(
+    spread: pd.Series,
+    lookback: int = 252,
+) -> SpreadData:
+    """
+    Calculate z-score using trailing rolling statistics shifted by 1 day.
+
+    At time t the mean and std are computed over [t-lookback, t-1], so the
+    current observation never leaks into its own z-score.  The first
+    ``lookback`` values will be NaN (warmup period).
+
+    Args:
+        spread: Spread series (should include a warmup prefix at least
+                ``lookback`` bars long so the first useful z-score is valid).
+        lookback: Rolling window for mean/std calculation.
+
+    Returns:
+        SpreadData with lagged rolling mean/std and derived z-scores / bands.
+    """
+    spread_mean = spread.rolling(window=lookback).mean().shift(1)
+    spread_std = spread.rolling(window=lookback).std().shift(1)
+
+    spread_std_safe = spread_std.replace(0, np.nan)
+
+    z_score = (spread - spread_mean) / spread_std_safe
+    z_score.name = 'z_score'
+
+    upper_band = spread_mean + 2 * spread_std
+    lower_band = spread_mean - 2 * spread_std
+
+    spread_mean.name = 'spread_mean'
+    spread_std.name = 'spread_std'
+    upper_band.name = 'upper_band'
+    lower_band.name = 'lower_band'
+
+    return SpreadData(
+        spread=spread,
+        z_score=z_score,
+        spread_mean=spread_mean,
+        spread_std=spread_std,
+        upper_band=upper_band,
+        lower_band=lower_band,
+    )
+
+
 def get_current_state(spread_data: SpreadData) -> dict:
     """
     Get the current (most recent) state of the spread.

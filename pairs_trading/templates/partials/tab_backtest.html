@@ -34,6 +34,12 @@
         <div class="metric-value">{{ metrics.profit_factor }}</div>
     </div>
 </div>
+<div class="metrics-row">
+    <div class="metric-box" style="flex: 1 1 100%;">
+        <div class="metric-label">Bootstrap p-value (H₀: no edge)</div>
+        <div class="metric-value" style="font-size: 0.9rem;">{{ metrics.bootstrap_pvalue }}</div>
+    </div>
+</div>
 
 <div class="chart-row-backtest">
     <div class="chart-col-wide">
@@ -49,6 +55,54 @@
         {% endif %}
     </div>
 </div>
+
+<div class="section-title">Rolling 252-Day Sharpe</div>
+{% if rolling_sharpe_data != 'null' %}
+<div id="chart-rolling-sharpe" class="chart-container"></div>
+{% else %}
+<div class="no-data">Insufficient data for rolling Sharpe (need &gt;252 days of equity history)</div>
+{% endif %}
+
+{% if holdout_metrics %}
+<div class="section-title" style="margin-top: 24px; border-top: 1px solid #e5e5e5; padding-top: 16px;">
+    Final Exam — Hold-Out Period
+    <span style="font-size: 0.75rem; font-weight: normal; color: #666; margin-left: 8px;">
+        (never used during development)
+    </span>
+</div>
+<div class="metrics-row">
+    <div class="metric-box">
+        <div class="metric-label">Total Return</div>
+        <div class="metric-value">{{ holdout_metrics.total_return }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Sharpe Ratio</div>
+        <div class="metric-value">{{ holdout_metrics.sharpe_ratio }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Max Drawdown</div>
+        <div class="metric-value">{{ holdout_metrics.max_drawdown }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Win Rate</div>
+        <div class="metric-value">{{ holdout_metrics.win_rate }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Trades</div>
+        <div class="metric-value">{{ holdout_metrics.num_trades }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Ann. Return</div>
+        <div class="metric-value">{{ holdout_metrics.ann_return }}</div>
+    </div>
+    <div class="metric-box">
+        <div class="metric-label">Profit Factor</div>
+        <div class="metric-value">{{ holdout_metrics.profit_factor }}</div>
+    </div>
+</div>
+<div class="section-title">Hold-Out Equity Curve</div>
+<div id="chart-holdout-equity" class="chart-container"></div>
+{% endif %}
 
 <div class="section-title">Trade History</div>
 {% if trades %}
@@ -84,38 +138,6 @@
 <div class="no-data">No trades executed</div>
 {% endif %}
 
-{% if train_test %}
-<hr style="margin: 24px 0;">
-
-{% if train_test.overfit_warning %}
-<div class="warning-box">{{ train_test.overfit_message }}</div>
-{% endif %}
-
-<div class="section-title">In-Sample vs Out-of-Sample (split: {{ train_test.split_date }})</div>
-
-<div class="train-test-comparison">
-    <div class="tt-column">
-        <div class="tt-header">Train (In-Sample)</div>
-        <div class="metric-box"><div class="metric-label">Return</div><div class="metric-value">{{ train_test.train_metrics.total_return }}</div></div>
-        <div class="metric-box"><div class="metric-label">Sharpe</div><div class="metric-value">{{ train_test.train_metrics.sharpe_ratio }}</div></div>
-        <div class="metric-box"><div class="metric-label">Max DD</div><div class="metric-value">{{ train_test.train_metrics.max_drawdown }}</div></div>
-        <div class="metric-box"><div class="metric-label">Win Rate</div><div class="metric-value">{{ train_test.train_metrics.win_rate }}</div></div>
-        <div class="metric-box"><div class="metric-label">Trades</div><div class="metric-value">{{ train_test.train_metrics.num_trades }}</div></div>
-    </div>
-    <div class="tt-column">
-        <div class="tt-header">Test (Out-of-Sample)</div>
-        <div class="metric-box"><div class="metric-label">Return</div><div class="metric-value">{{ train_test.test_metrics.total_return }}</div></div>
-        <div class="metric-box"><div class="metric-label">Sharpe</div><div class="metric-value">{{ train_test.test_metrics.sharpe_ratio }}</div></div>
-        <div class="metric-box"><div class="metric-label">Max DD</div><div class="metric-value">{{ train_test.test_metrics.max_drawdown }}</div></div>
-        <div class="metric-box"><div class="metric-label">Win Rate</div><div class="metric-value">{{ train_test.test_metrics.win_rate }}</div></div>
-        <div class="metric-box"><div class="metric-label">Trades</div><div class="metric-value">{{ train_test.test_metrics.num_trades }}</div></div>
-    </div>
-</div>
-
-<div class="section-title">Split Equity Curve</div>
-<div id="chart-equity-split" class="chart-container"></div>
-{% endif %}
-
 <script>
 (function() {
     var eq = {{ equity_data | safe }};
@@ -126,9 +148,14 @@
     renderReturnsDistribution('chart-returns', ret);
     {% endif %}
 
-    {% if train_test %}
-    var splitEq = {{ split_equity_data | safe }};
-    renderEquityCurveSplit('chart-equity-split', splitEq, '{{ train_test.split_date }}');
+    {% if rolling_sharpe_data != 'null' %}
+    var rsh = {{ rolling_sharpe_data | safe }};
+    renderRollingSharpe('chart-rolling-sharpe', rsh);
+    {% endif %}
+
+    {% if holdout_metrics %}
+    var hoeq = {{ holdout_equity_data | safe }};
+    renderEquityCurve('chart-holdout-equity', hoeq);
     {% endif %}
 })();
 </script>

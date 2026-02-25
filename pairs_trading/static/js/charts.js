@@ -143,6 +143,24 @@ function renderEquityCurve(elId, data) {
     Plotly.newPlot(elId, traces, layout, plotlyConfig);
 }
 
+function renderRollingSharpe(elId, data) {
+    var traces = [
+        {
+            x: data.dates, y: data.values,
+            name: 'Rolling Sharpe',
+            line: { color: '#2196f3', width: 1.5 },
+            type: 'scatter'
+        }
+    ];
+    var layout = chartLayout({ height: 240 });
+    layout.yaxis.title = { text: 'Sharpe (252d)', font: { color: '#1a1a1a', size: 12 } };
+    layout.shapes = [
+        { type: 'line', y0: 0, y1: 0, x0: 0, x1: 1, xref: 'paper', line: { dash: 'dot', color: '#999', width: 1 } },
+        { type: 'line', y0: 1, y1: 1, x0: 0, x1: 1, xref: 'paper', line: { dash: 'dash', color: '#4caf50', width: 1 } }
+    ];
+    Plotly.newPlot(elId, traces, layout, plotlyConfig);
+}
+
 function renderReturnsDistribution(elId, data) {
     var traces = [
         {

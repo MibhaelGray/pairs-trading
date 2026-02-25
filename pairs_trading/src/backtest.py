@@ -5,17 +5,18 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .spread import construct_spread, calculate_zscore
+from .spread import construct_spread, calculate_zscore_lagged
 from .signals import Signal, Position, SignalConfig, generate_signals
-from .cointegration import test_cointegration, CointegrationResult
+from .cointegration import test_cointegration
 from .utils import calculate_sharpe, calculate_max_drawdown, annualize_return
 
 
 @dataclass
 class BacktestConfig:
     initial_capital: float = 100000.0
-    cost_per_trade_bps: float = 10.0    # 10 bps per leg = 20 bps round trip
-    slippage_bps: float = 5.0           # 5 bps slippage per leg
+    cost_per_trade_bps: float = 10.0        # 10 bps per leg = 20 bps round trip
+    slippage_bps: float = 5.0               # 5 bps slippage per leg
+    borrow_rate_bps_per_year: float = 75.0  # short borrow cost (~0.75%/year)
     signal_config: SignalConfig = field(default_factory=SignalConfig)
 
 
@@ -29,7 +30,7 @@ class Trade:
     entry_spread: float
     exit_spread: float
     gross_pnl: float                    # Before costs
-    costs: float                        # Total costs
+    costs: float                        # Total costs (commission + slippage + borrow)
     net_pnl: float                      # After costs
     return_pct: float                   # Net return as percentage
     bars_held: int                      # Days in trade
@@ -49,6 +50,76 @@ class BacktestResult:
     avg_bars_held: float                # Average holding period
     num_trades: int
     profit_factor: float                # Gross wins / gross losses
+    rolling_sharpe: pd.Series = field(default_factory=pd.Series)
+    bootstrap_pvalue: Optional[float] = None
+    bootstrap_ci_lower: Optional[float] = None
+    bootstrap_ci_upper: Optional[float] = None
+    holdout_result: Optional[object] = None
+
+
+def bootstrap_sharpe_significance(
+    trade_returns: list[float],
+    n_bootstrap: int = 1000,
+    random_seed: int = 42,
+) -> dict:
+    """Bootstrap significance test for positive mean trade return.
+
+    Tests H0: mean trade return = 0 using the centered bootstrap method.
+    A low p-value means the strategy has statistically significant positive edge.
+
+    Args:
+        trade_returns: Per-trade return percentages (as decimals, e.g. 0.02 = 2%)
+        n_bootstrap: Number of bootstrap samples
+        random_seed: For reproducibility
+
+    Returns:
+        dict with observed_mean, p_value (H0: mean=0), ci_lower, ci_upper
+    """
+    arr = np.array(trade_returns, dtype=float)
+    n = len(arr)
+
+    if n < 5:
+        return {
+            "observed_mean": 0.0,
+            "p_value": 1.0,
+            "ci_lower": 0.0,
+            "ci_upper": 0.0,
+        }
+
+    obs_mean = float(arr.mean())
+    rng = np.random.default_rng(random_seed)
+
+    # 95% CI: resample from empirical distribution
+    bootstrap_means = np.array([
+        rng.choice(arr, size=n, replace=True).mean()
+        for _ in range(n_bootstrap)
+    ])
+
+    # Proper p-value for H0: mu = 0
+    # Center at 0 (null hypothesis), compute P(null mean >= observed mean)
+    centered = arr - obs_mean
+    null_means = np.array([
+        rng.choice(centered, size=n, replace=True).mean()
+        for _ in range(n_bootstrap)
+    ])
+    p_value = float((null_means >= obs_mean).mean())
+
+    return {
+        "observed_mean": obs_mean,
+        "p_value": p_value,
+        "ci_lower": float(np.percentile(bootstrap_means, 2.5)),
+        "ci_upper": float(np.percentile(bootstrap_means, 97.5)),
+    }
+
+
+def _rolling_sharpe(daily_returns: pd.Series, window: int = 252) -> pd.Series:
+    """Compute rolling annualized Sharpe ratio."""
+    def _sharpe(arr):
+        std = arr.std()
+        if std == 0:
+            return 0.0
+        return arr.mean() / std * np.sqrt(252)
+    return daily_returns.rolling(window).apply(_sharpe, raw=True)
 
 
 def _compute_backtest_from_signals(
@@ -90,6 +161,11 @@ def _compute_backtest_from_signals(
     entry_price_b = None
     position_value = config.initial_capital
 
+    # Shares computed at entry for MTM equity (C4)
+    shares_a_pos = 0.0
+    shares_b_pos = 0.0
+    base_value = 0.0
+
     cost_rate = 2 * (config.cost_per_trade_bps + config.slippage_bps) / 10000
 
     for i in range(len(signals_df) - 1):
@@ -102,23 +178,17 @@ def _compute_backtest_from_signals(
         exec_z = z_scores.iloc[i + 1]
 
         if current_position == Position.FLAT:
-            if signal == Signal.LONG:
-                current_position = Position.LONG
+            if signal in (Signal.LONG, Signal.SHORT):
+                current_position = Position.LONG if signal == Signal.LONG else Position.SHORT
                 entry_date = next_date
                 entry_z = exec_z
                 entry_spread = exec_spread
                 entry_price_a = exec_price_a
                 entry_price_b = exec_price_b
                 position_value -= position_value * cost_rate
-
-            elif signal == Signal.SHORT:
-                current_position = Position.SHORT
-                entry_date = next_date
-                entry_z = exec_z
-                entry_spread = exec_spread
-                entry_price_a = exec_price_a
-                entry_price_b = exec_price_b
-                position_value -= position_value * cost_rate
+                base_value = position_value
+                shares_a_pos = base_value / (1 + abs(hedge_ratio)) / entry_price_a
+                shares_b_pos = base_value * abs(hedge_ratio) / (1 + abs(hedge_ratio)) / entry_price_b
 
         elif current_position in (Position.LONG, Position.SHORT):
             if signal in (Signal.EXIT, Signal.STOP):
@@ -128,24 +198,31 @@ def _compute_backtest_from_signals(
                 exit_price_a = exec_price_a
                 exit_price_b = exec_price_b
 
-                notional = position_value
-                shares_a = notional / (1 + abs(hedge_ratio)) / entry_price_a
-                shares_b = notional * abs(hedge_ratio) / (1 + abs(hedge_ratio)) / entry_price_b
-
                 if current_position == Position.LONG:
-                    pnl_a = shares_a * (exit_price_a - entry_price_a)
-                    pnl_b = -shares_b * (exit_price_b - entry_price_b)
+                    pnl_a = shares_a_pos * (exit_price_a - entry_price_a)
+                    pnl_b = -shares_b_pos * (exit_price_b - entry_price_b)
                 else:
-                    pnl_a = -shares_a * (exit_price_a - entry_price_a)
-                    pnl_b = shares_b * (exit_price_b - entry_price_b)
+                    pnl_a = -shares_a_pos * (exit_price_a - entry_price_a)
+                    pnl_b = shares_b_pos * (exit_price_b - entry_price_b)
 
                 gross_pnl = pnl_a + pnl_b
-                exit_costs = position_value * cost_rate
-                net_pnl = gross_pnl - exit_costs
+                exit_costs = base_value * cost_rate
 
-                position_value += net_pnl
-
+                # Borrow cost: charged on the short leg for days held
                 bars_held = len(prices_a.loc[entry_date:exit_date]) - 1
+                if current_position == Position.LONG:
+                    short_leg_value = shares_b_pos * entry_price_b
+                else:
+                    short_leg_value = shares_a_pos * entry_price_a
+                borrow_cost = (
+                    (bars_held / 252)
+                    * (config.borrow_rate_bps_per_year / 10000)
+                    * short_leg_value
+                )
+
+                net_pnl = gross_pnl - exit_costs - borrow_cost
+                position_value = base_value + net_pnl
+
                 trade = Trade(
                     entry_date=entry_date,
                     exit_date=exit_date,
@@ -155,9 +232,9 @@ def _compute_backtest_from_signals(
                     entry_spread=entry_spread,
                     exit_spread=exit_spread,
                     gross_pnl=gross_pnl,
-                    costs=exit_costs + notional * cost_rate,
+                    costs=exit_costs + base_value * cost_rate + borrow_cost,
                     net_pnl=net_pnl,
-                    return_pct=net_pnl / notional if notional > 0 else 0.0,
+                    return_pct=net_pnl / base_value if base_value > 0 else 0.0,
                     bars_held=bars_held
                 )
                 trades.append(trade)
@@ -169,8 +246,71 @@ def _compute_backtest_from_signals(
                 entry_price_a = None
                 entry_price_b = None
 
-        equity.append(position_value)
+        # C4: Mark-to-market equity during holding periods
+        if current_position in (Position.LONG, Position.SHORT):
+            if current_position == Position.LONG:
+                unrealized = (shares_a_pos * (exec_price_a - entry_price_a)
+                              - shares_b_pos * (exec_price_b - entry_price_b))
+            else:
+                unrealized = (-shares_a_pos * (exec_price_a - entry_price_a)
+                              + shares_b_pos * (exec_price_b - entry_price_b))
+            equity.append(base_value + unrealized)
+        else:
+            equity.append(position_value)
         equity_dates.append(next_date)
+
+    # C3: Force-close open positions at boundary
+    if current_position != Position.FLAT:
+        last_idx = len(signals_df) - 1
+        exit_date = signals_df.index[last_idx]
+        exit_price_a = prices_a.iloc[last_idx]
+        exit_price_b = prices_b.iloc[last_idx]
+        exit_spread = spread.iloc[last_idx]
+        exit_z = z_scores.iloc[last_idx]
+
+        if current_position == Position.LONG:
+            pnl_a = shares_a_pos * (exit_price_a - entry_price_a)
+            pnl_b = -shares_b_pos * (exit_price_b - entry_price_b)
+        else:
+            pnl_a = -shares_a_pos * (exit_price_a - entry_price_a)
+            pnl_b = shares_b_pos * (exit_price_b - entry_price_b)
+
+        gross_pnl = pnl_a + pnl_b
+        exit_costs = base_value * cost_rate
+
+        bars_held = len(prices_a.loc[entry_date:exit_date]) - 1
+        if current_position == Position.LONG:
+            short_leg_value = shares_b_pos * entry_price_b
+        else:
+            short_leg_value = shares_a_pos * entry_price_a
+        borrow_cost = (
+            (bars_held / 252)
+            * (config.borrow_rate_bps_per_year / 10000)
+            * short_leg_value
+        )
+
+        net_pnl = gross_pnl - exit_costs - borrow_cost
+        position_value = base_value + net_pnl
+
+        trade = Trade(
+            entry_date=entry_date,
+            exit_date=exit_date,
+            direction=current_position.value,
+            entry_z=entry_z if not pd.isna(entry_z) else 0.0,
+            exit_z=exit_z if not pd.isna(exit_z) else 0.0,
+            entry_spread=entry_spread,
+            exit_spread=exit_spread,
+            gross_pnl=gross_pnl,
+            costs=exit_costs + base_value * cost_rate + borrow_cost,
+            net_pnl=net_pnl,
+            return_pct=net_pnl / base_value if base_value > 0 else 0.0,
+            bars_held=bars_held
+        )
+        trades.append(trade)
+
+        # Update final equity point to reflect closed position
+        equity[-1] = position_value
+        current_position = Position.FLAT
 
     equity_curve = pd.Series(equity, index=equity_dates, name='equity')
     daily_returns = equity_curve.pct_change().dropna()
@@ -180,6 +320,7 @@ def _compute_backtest_from_signals(
     ann_return = annualize_return(total_return, days)
     sharpe = calculate_sharpe(daily_returns)
     max_dd = calculate_max_drawdown(equity_curve)
+    rolling_sh = _rolling_sharpe(daily_returns)
 
     num_trades = len(trades)
     if num_trades > 0:
@@ -210,169 +351,127 @@ def _compute_backtest_from_signals(
         avg_trade_return=avg_trade_return,
         avg_bars_held=avg_bars_held,
         num_trades=num_trades,
-        profit_factor=profit_factor
+        profit_factor=profit_factor,
+        rolling_sharpe=rolling_sh,
     )
 
 
-def run_backtest(
+def _run_walk_forward(
     prices_a: pd.Series,
     prices_b: pd.Series,
-    hedge_ratio: float,
-    intercept: float,
-    z_score_lookback: int = 20,
-    config: BacktestConfig = BacktestConfig()
+    estimation_window: int,
+    trading_window: int,
+    config: BacktestConfig,
+    max_half_life: float,
+    max_p_value: float,
 ) -> BacktestResult:
-    """
-    Run a backtest on the pair.
-
-    Thin wrapper: computes spread/z-scores/signals then delegates
-    to _compute_backtest_from_signals().
-    """
-    prices_a, prices_b = prices_a.align(prices_b, join='inner')
-
-    spread = construct_spread(prices_a, prices_b, hedge_ratio, intercept)
-    spread_data = calculate_zscore(spread, lookback=z_score_lookback)
-    signals_df = generate_signals(spread_data.z_score, config.signal_config)
-
-    return _compute_backtest_from_signals(
-        signals_df=signals_df,
-        prices_a=prices_a,
-        prices_b=prices_b,
-        spread=spread,
-        z_scores=spread_data.z_score,
-        hedge_ratio=hedge_ratio,
-        config=config,
-    )
-
-
-def run_walk_forward_backtest(
-    prices_a: pd.Series,
-    prices_b: pd.Series,
-    estimation_window: int = 252,
-    trading_window: int = 63,           # ~3 months
-    z_score_lookback: int = 20,
-    config: BacktestConfig = BacktestConfig()
-) -> BacktestResult:
-    """
-    Run walk-forward backtest with periodic re-estimation.
-
-    Methodology:
-        1. At each rebalance point:
-            a. Use trailing `estimation_window` days for cointegration test
-            b. If not cointegrated (p > 0.05), skip this period
-            c. If cointegrated, use estimated hedge ratio for next period
-        2. Trade for `trading_window` days using that hedge ratio
-        3. Move forward and repeat
-
-    Args:
-        prices_a: Full price series for asset A
-        prices_b: Full price series for asset B
-        estimation_window: Days for cointegration estimation
-        trading_window: Days to trade before re-estimation
-        z_score_lookback: Rolling window for z-score
-        config: Backtest configuration
-
-    Returns:
-        BacktestResult aggregated across all periods.
-    """
-    # Align prices
-    prices_a, prices_b = prices_a.align(prices_b, join='inner')
-
+    """Inner walk-forward loop (shared by dev set and holdout)."""
     all_trades = []
     equity_values = [config.initial_capital]
     equity_dates = [prices_a.index[0]]
 
     current_capital = config.initial_capital
-    cost_rate = 2 * (config.cost_per_trade_bps + config.slippage_bps) / 10000
 
-    # Walk forward through the data
-    start_idx = estimation_window + z_score_lookback
+    # Shrink estimation window if data is too short to allow any trading
+    min_estimation = 63
+    while estimation_window >= len(prices_a) and estimation_window > min_estimation:
+        estimation_window = estimation_window // 2
 
-    i = start_idx
+    i = estimation_window
     while i < len(prices_a):
-        # Estimation window
-        est_start = i - estimation_window - z_score_lookback
-        est_end = i - z_score_lookback
+        # --- Train on trailing estimation_window ---
+        est_start = i - estimation_window
+        train_a = prices_a.iloc[est_start:i]
+        train_b = prices_b.iloc[est_start:i]
 
-        est_prices_a = prices_a.iloc[est_start:est_end]
-        est_prices_b = prices_b.iloc[est_start:est_end]
-
-        # Test cointegration
         try:
-            coint_result = test_cointegration(est_prices_a, est_prices_b)
+            coint_result = test_cointegration(train_a, train_b)
         except Exception:
-            # Skip this period
             i += trading_window
             continue
 
-        if not coint_result.is_cointegrated:
-            # Skip this period - no trading
-            # Still track equity (flat)
-            trade_end = min(i + trading_window, len(prices_a))
-            for j in range(i, trade_end):
-                equity_values.append(current_capital)
-                equity_dates.append(prices_a.index[j])
+        # Guard rails: skip if not cointegrated or half-life out of range
+        if coint_result.p_value > max_p_value:
+            i += trading_window
+            continue
+        if coint_result.half_life < 1 or coint_result.half_life > max_half_life:
             i += trading_window
             continue
 
-        # Trade for trading_window days
-        trade_start = i
-        trade_end = min(i + trading_window, len(prices_a))
+        # --- Adaptive window sizing based on half-life ---
+        hl = coint_result.half_life
+        if hl < 10:
+            adaptive_window = max(5, round(hl * 2.5))
+        elif hl <= 25:
+            adaptive_window = trading_window
+        else:
+            adaptive_window = min(63, round(hl * 1.5))
 
-        # Need some lookback for z-score calculation
-        lookback_start = max(0, trade_start - z_score_lookback)
-        trade_prices_a = prices_a.iloc[lookback_start:trade_end]
-        trade_prices_b = prices_b.iloc[lookback_start:trade_end]
+        # --- Spread with frozen beta over full train+test range ---
+        trade_end = min(i + adaptive_window, len(prices_a))
+        full_a = prices_a.iloc[est_start:trade_end]
+        full_b = prices_b.iloc[est_start:trade_end]
 
-        # Run backtest for this period
+        full_spread = construct_spread(
+            full_a, full_b,
+            coint_result.hedge_ratio, coint_result.intercept,
+        )
+
+        # Lagged rolling z-scores (training window provides warmup)
+        spread_data = calculate_zscore_lagged(full_spread, lookback=estimation_window)
+
+        # Extract test window only
+        test_spread = full_spread.iloc[estimation_window:]
+        test_z = spread_data.z_score.iloc[estimation_window:]
+        test_a = prices_a.iloc[i:trade_end]
+        test_b = prices_b.iloc[i:trade_end]
+
+        if len(test_a) < 2 or test_z.isna().all():
+            i += adaptive_window
+            continue
+
+        signals_df = generate_signals(test_z, config.signal_config)
+
         period_config = BacktestConfig(
             initial_capital=current_capital,
             cost_per_trade_bps=config.cost_per_trade_bps,
             slippage_bps=config.slippage_bps,
-            signal_config=config.signal_config
+            borrow_rate_bps_per_year=config.borrow_rate_bps_per_year,
+            signal_config=config.signal_config,
         )
 
-        period_result = run_backtest(
-            trade_prices_a,
-            trade_prices_b,
-            coint_result.hedge_ratio,
-            coint_result.intercept,
-            z_score_lookback,
-            period_config
+        period_result = _compute_backtest_from_signals(
+            signals_df=signals_df,
+            prices_a=test_a,
+            prices_b=test_b,
+            spread=test_spread,
+            z_scores=test_z,
+            hedge_ratio=coint_result.hedge_ratio,
+            config=period_config,
         )
 
-        # Collect trades
         all_trades.extend(period_result.trades)
 
-        # Update equity curve (take only the trading window portion)
-        # Skip the lookback portion of the equity curve
-        period_equity = period_result.equity_curve.iloc[z_score_lookback:]
-        for date, val in period_equity.items():
+        for date, val in period_result.equity_curve.items():
             equity_values.append(val)
             equity_dates.append(date)
 
-        # Update capital
         current_capital = period_result.equity_curve.iloc[-1]
-
-        i += trading_window
+        i += adaptive_window
 
     # Build final equity curve
     equity_curve = pd.Series(equity_values, index=equity_dates, name='equity')
-
-    # Remove duplicates (keep last)
     equity_curve = equity_curve[~equity_curve.index.duplicated(keep='last')]
 
-    # Calculate daily returns
     daily_returns = equity_curve.pct_change().dropna()
 
-    # Calculate statistics
     total_return = (equity_curve.iloc[-1] - config.initial_capital) / config.initial_capital
     days = len(equity_curve)
     ann_return = annualize_return(total_return, days)
     sharpe = calculate_sharpe(daily_returns)
     max_dd = calculate_max_drawdown(equity_curve)
+    rolling_sh = _rolling_sharpe(daily_returns)
 
-    # Trade statistics
     num_trades = len(all_trades)
     if num_trades > 0:
         win_trades = [t for t in all_trades if t.net_pnl > 0]
@@ -390,6 +489,17 @@ def run_walk_forward_backtest(
         avg_bars_held = 0.0
         profit_factor = 0.0
 
+    # Bootstrap significance test (requires >= 5 trades)
+    if num_trades >= 5:
+        bs = bootstrap_sharpe_significance([t.return_pct for t in all_trades])
+        bootstrap_pvalue = bs["p_value"]
+        bootstrap_ci_lower = bs["ci_lower"]
+        bootstrap_ci_upper = bs["ci_upper"]
+    else:
+        bootstrap_pvalue = None
+        bootstrap_ci_lower = None
+        bootstrap_ci_upper = None
+
     return BacktestResult(
         trades=all_trades,
         equity_curve=equity_curve,
@@ -402,110 +512,83 @@ def run_walk_forward_backtest(
         avg_trade_return=avg_trade_return,
         avg_bars_held=avg_bars_held,
         num_trades=num_trades,
-        profit_factor=profit_factor
+        profit_factor=profit_factor,
+        rolling_sharpe=rolling_sh,
+        bootstrap_pvalue=bootstrap_pvalue,
+        bootstrap_ci_lower=bootstrap_ci_lower,
+        bootstrap_ci_upper=bootstrap_ci_upper,
     )
 
 
-@dataclass
-class TrainTestResult:
-    train_result: BacktestResult
-    test_result: BacktestResult
-    split_date: pd.Timestamp
-    split_index: int
-    train_coint: CointegrationResult
-    overfit_warning: bool
-    overfit_message: str
-
-
-def run_train_test_backtest(
+def run_walk_forward_backtest(
     prices_a: pd.Series,
     prices_b: pd.Series,
-    train_pct: float,
-    z_score_lookback: int = 20,
+    estimation_window: int = 252,
+    trading_window: int = 21,
     config: BacktestConfig = BacktestConfig(),
-) -> TrainTestResult:
+    max_half_life: float = 50.0,
+    max_p_value: float = 0.05,
+    holdout_pct: float = 0.0,
+) -> BacktestResult:
     """
-    Run backtest with train/test split for out-of-sample validation.
+    Run walk-forward backtest with frozen beta and rolling mu/sigma.
 
-    Cointegration and hedge ratio are estimated on training data only,
-    then backtested on both periods separately.
+    At each step the training window estimates hedge ratio and intercept
+    (frozen for the test window).  Spread mu and sigma are computed via a
+    lagged rolling window (lookback = estimation_window, shifted by 1 day)
+    so that z_t uses only data up to t-1.  The training window provides
+    warmup so the first test day has a valid z-score.
+
+    The test-window length adapts to the estimated half-life:
+        half_life <  10  →  round(half_life * 2.5), min 5
+        half_life 10-25  →  trading_window (default 21)
+        half_life 26-50  →  round(half_life * 1.5), max 63
 
     Args:
         prices_a: Full price series for asset A
         prices_b: Full price series for asset B
-        train_pct: Fraction of data for training (e.g. 0.70)
-        z_score_lookback: Rolling window for z-score
+        estimation_window: Days for cointegration estimation
+        trading_window: Default days to trade before re-estimation
         config: Backtest configuration
+        max_half_life: Skip periods whose half-life exceeds this
+        max_p_value: Cointegration p-value threshold (default 0.05)
+        holdout_pct: Fraction of data reserved as held-out test set (0=off).
+            When > 0, walk-forward runs on the first (1 - holdout_pct) of data
+            only; the held-out segment is evaluated separately and stored in
+            BacktestResult.holdout_result.
 
     Returns:
-        TrainTestResult with train and test BacktestResults.
+        BacktestResult for the development set.  If holdout_pct > 0,
+        BacktestResult.holdout_result contains results for the held-out period.
     """
     prices_a, prices_b = prices_a.align(prices_b, join='inner')
 
-    split_index = int(len(prices_a) * train_pct)
-    split_date = prices_a.index[split_index]
+    # --- Hold-out split ---
+    if holdout_pct > 0.0:
+        split_idx = int(len(prices_a) * (1.0 - holdout_pct))
+        dev_a = prices_a.iloc[:split_idx]
+        dev_b = prices_b.iloc[:split_idx]
+        hold_a = prices_a.iloc[split_idx:]
+        hold_b = prices_b.iloc[split_idx:]
+    else:
+        dev_a = prices_a
+        dev_b = prices_b
+        hold_a = None
+        hold_b = None
 
-    # Split data
-    train_a = prices_a.iloc[:split_index]
-    train_b = prices_b.iloc[:split_index]
-
-    # Test data: prepend z_score_lookback bars from training for warmup
-    warmup_start = max(0, split_index - z_score_lookback)
-    test_a = prices_a.iloc[warmup_start:]
-    test_b = prices_b.iloc[warmup_start:]
-
-    # Estimate cointegration on training data only
-    train_coint = test_cointegration(train_a, train_b)
-
-    # Backtest training period
-    train_result = run_backtest(
-        train_a, train_b,
-        train_coint.hedge_ratio,
-        train_coint.intercept,
-        z_score_lookback=z_score_lookback,
-        config=config,
+    dev_result = _run_walk_forward(
+        dev_a, dev_b, estimation_window, trading_window,
+        config, max_half_life, max_p_value,
     )
 
-    # Backtest test period (with warmup) using training-estimated parameters
-    test_config = BacktestConfig(
-        initial_capital=config.initial_capital,
-        cost_per_trade_bps=config.cost_per_trade_bps,
-        slippage_bps=config.slippage_bps,
-        signal_config=config.signal_config,
-    )
-    test_result = run_backtest(
-        test_a, test_b,
-        train_coint.hedge_ratio,
-        train_coint.intercept,
-        z_score_lookback=z_score_lookback,
-        config=test_config,
-    )
-
-    # Overfit detection
-    overfit_warning = False
-    overfit_message = ""
-    train_sharpe = train_result.sharpe_ratio
-    test_sharpe = test_result.sharpe_ratio
-
-    if train_sharpe > 0.5 and test_sharpe <= 0:
-        overfit_warning = True
-        overfit_message = (
-            f"Possible overfitting: in-sample Sharpe {train_sharpe:.2f} "
-            f"but out-of-sample Sharpe {test_sharpe:.2f}."
+    # Holdout: only attempt if enough data for at least one estimation window
+    if hold_a is not None and len(hold_a) > estimation_window:
+        holdout_result = _run_walk_forward(
+            hold_a, hold_b, estimation_window, trading_window,
+            config, max_half_life, max_p_value,
         )
-    elif train_sharpe > 0.5 and train_sharpe > 2 * test_sharpe:
-        overfit_warning = True
-        overfit_message = (
-            f"Possible overfitting: in-sample Sharpe {train_sharpe:.2f} is "
-            f"more than 2x out-of-sample Sharpe {test_sharpe:.2f}."
-        )
+    else:
+        holdout_result = None
 
-    return TrainTestResult(
-        train_result=train_result,
-        test_result=test_result,
-        split_date=split_date,
-        split_index=split_index,
-        train_coint=train_coint,
-        overfit_warning=overfit_warning,
-        overfit_message=overfit_message,
-    )
+    dev_result.holdout_result = holdout_result
+    return dev_result
